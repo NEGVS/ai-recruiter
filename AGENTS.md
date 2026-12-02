@@ -24,7 +24,7 @@ cd /Users/andy_mac/Documents/CodeSpace/BackEnd/ai-recruiter
 常用命令：
 
 ```bash
-./venv/bin/python scripts/init_data.py     # 建 SQLite + 演示数据
+./venv/bin/python scripts/init_data.py     # 建 MySQL 表并迁移旧 SQLite 数据
 ./venv/bin/python scripts/index_data.py    # 向量入库（自动选后端）
 ./venv/bin/python run_demo.py --demo       # 7 个场景全链路
 ./venv/bin/python run_demo.py -q "问题" --trace   # 单次问答 + Trace
@@ -41,14 +41,14 @@ cd /Users/andy_mac/Documents/CodeSpace/BackEnd/ai-recruiter
 
 这 6 条是这个项目区别于「随便串个 LLM」的关键。破坏其中任何一条，都会出现"看起来能跑、实际在骗人"的问题。
 
-### 1. 零依赖必须能跑通
-没有 API Key / 没有 ES / 没有模型权重时，整条链路**仍然要真实执行**：
+### 1. 无模型和向量服务时仍可运行
+没有 API Key / 没有 ES / 没有模型权重时，整条链路仍可在配置好的 MySQL 上执行：
 - LLM → `llm.py` 的 Mock（确定性）
 - Embedding → `HashEmbedder`（signed hashing + **IDF**，需先 `fit()` 语料）
 - 向量库 → `MemoryVectorStore`（纯 Python BM25 + 点积）
 
 只有「语言表达」这一步退化为模板渲染。检索、评分、反思都是真的。
-**因此：新增依赖必须是可选的，且必须有回退分支。**
+MySQL 是业务数据的必需服务；新增模型和向量服务依赖仍必须可选并提供回退。
 
 ### 2. 硬约束走 filter，不走向量
 城市 / 年限 / 薪资 / 学历这类**可精确判定**的条件，必须在 `build_filters()` 里转成向量库 filter，在**召回阶段就过滤掉**。

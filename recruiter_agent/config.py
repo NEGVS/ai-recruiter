@@ -21,6 +21,16 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.1
     llm_max_tokens: int = 1400
 
+    # ---------- MySQL（业务数据）----------
+    mysql_host: str = "localhost"
+    mysql_port: int = 3306
+    mysql_database: str = "ai_recruiter"
+    mysql_username: str = "root"
+    mysql_password: str = ""
+    mysql_ssl: bool = False
+    mysql_connect_timeout: int = 5
+    mysql_read_timeout: int = 15
+
     # ---------- Embedding ----------
     embedding_provider: Literal["sentence_transformers", "openai", "hash"] = "hash"
     embedding_model: str = "BAAI/bge-small-zh-v1.5"
@@ -31,6 +41,8 @@ class Settings(BaseSettings):
     vector_store_backend: Literal["auto", "elasticsearch", "milvus", "memory"] = "auto"
 
     es_url: str = "http://localhost:9200"
+    es_username: str | None = None
+    es_password: str | None = None
     es_index_candidates: str = "recruit_candidates_v1"
     es_index_knowledge: str = "recruit_knowledge_v1"
     es_api_key: str | None = None

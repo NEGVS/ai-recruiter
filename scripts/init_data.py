@@ -1,11 +1,10 @@
-"""初始化 SQLite 数据库：建表 + 灌入演示数据（25 位候选人 / 8 个岗位 / 6 篇知识文档）。
+"""初始化 MySQL 业务表并迁移旧 SQLite 数据，空表才灌入演示数据。
 
 运行： python -m scripts.init_data
 """
 from __future__ import annotations
 
 import json
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -13,88 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from recruiter_agent.state import Candidate, JobRequisition  # noqa: E402
+from recruiter_agent.database import initialize_database, migrate_sqlite, mysql_connection  # noqa: E402
 from recruiter_agent.tools.business_tools import DB_PATH  # noqa: E402
-
-SCHEMA = """
-DROP TABLE IF EXISTS candidates;
-DROP TABLE IF EXISTS jobs;
-DROP TABLE IF EXISTS interviews;
-DROP TABLE IF EXISTS shortlist;
-DROP TABLE IF EXISTS scorecard;
-
-CREATE TABLE candidates (
-    candidate_id      TEXT PRIMARY KEY,
-    name              TEXT NOT NULL,
-    title             TEXT,
-    years             REAL,
-    city              TEXT,
-    education         TEXT,
-    edu_rank          INTEGER,
-    school            TEXT,
-    major             TEXT,
-    skills_json       TEXT,
-    domains_json      TEXT,
-    projects_json     TEXT,
-    highlights_json   TEXT,
-    tags_json         TEXT,
-    job_intent        TEXT,
-    expected_salary   INTEGER,
-    current_salary    INTEGER,
-    availability_days INTEGER,
-    stability_years_per_role REAL,
-    job_changes_3y    INTEGER,
-    interview_json    TEXT,
-    risks_json        TEXT,
-    resume_text       TEXT
-);
-
-CREATE TABLE jobs (
-    job_id        TEXT PRIMARY KEY,
-    title         TEXT NOT NULL,
-    city          TEXT,
-    level         TEXT,
-    min_years     REAL,
-    max_years     REAL,
-    salary_min    INTEGER,
-    salary_max    INTEGER,
-    hard_skills_json TEXT,
-    nice_skills_json TEXT,
-    domains_json  TEXT,
-    education_req TEXT,
-    headcount     INTEGER,
-    urgency       TEXT,
-    description   TEXT
-);
-
-CREATE TABLE interviews (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    candidate_id  TEXT,
-    candidate_name TEXT,
-    interviewer   TEXT,
-    round         TEXT,
-    interview_date TEXT,
-    start_hour    INTEGER,
-    duration      INTEGER,
-    status        TEXT
-);
-
-CREATE TABLE shortlist (
-    job_id       TEXT,
-    candidate_id TEXT,
-    note         TEXT,
-    created_at   TEXT,
-    PRIMARY KEY (job_id, candidate_id)
-);
-
-CREATE TABLE scorecard (
-    candidate_id TEXT,
-    job_id       TEXT,
-    total        REAL,
-    dimensions_json TEXT,
-    created_at   TEXT,
-    PRIMARY KEY (candidate_id, job_id)
-);
-"""
 
 # ---------------------------------------------------------------- 岗位
 JOBS = [
@@ -531,57 +450,43 @@ KNOWLEDGE_DOCS: list[dict] = [
 ]
 
 
-def build_db(reset: bool = True) -> Path:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as con:
-        con.executescript(SCHEMA)
-        edu_rank = {"大专": 1, "本科": 2, "硕士": 3, "博士": 4}
-        cands = []
-        for c in CANDIDATES:
-            cands.append((
-                c.candidate_id, c.name, c.title, c.years, c.city, c.education,
-                edu_rank.get(c.education, 2), c.school, c.major,
-                json.dumps(c.skills, ensure_ascii=False),
-                json.dumps(c.domains, ensure_ascii=False),
-                json.dumps(c.projects, ensure_ascii=False),
-                json.dumps(c.highlights, ensure_ascii=False),
-                json.dumps(c.tags, ensure_ascii=False),
-                c.job_intent, c.expected_salary, c.current_salary, c.availability_days,
-                c.stability_years_per_role, c.job_changes_3y,
-                json.dumps(c.interview, ensure_ascii=False),
-                json.dumps(c.risks, ensure_ascii=False),
-                c.resume_text or build_resume_text(c),
-            ))
-        con.executemany(
-            "INSERT INTO candidates VALUES (" + ",".join("?" * 23) + ")", cands)
-
-        jobs = []
-        for j in JOBS:
-            jobs.append((
-                j.job_id, j.title, j.city, j.level, j.min_years, j.max_years,
-                j.salary_range[0], j.salary_range[1],
-                json.dumps(j.hard_skills, ensure_ascii=False),
-                json.dumps(j.nice_skills, ensure_ascii=False),
-                json.dumps(j.domains, ensure_ascii=False),
-                j.education_req, j.headcount, j.urgency, j.description,
-            ))
-        con.executemany("INSERT INTO jobs VALUES (" + ",".join("?" * 15) + ")", jobs)
-
-        con.executemany(
-            "INSERT INTO interviews (candidate_id,candidate_name,interviewer,round,"
-            "interview_date,start_hour,duration,status) VALUES (?,?,?,?,?,?,?,?)",
-            [
-                ("C001", "张伟", "技术面试官A", "三面", "2026-10-08", 14, 60, "scheduled"),
-                ("C002", "李娜", "技术面试官A", "三面", "2026-10-08", 15, 60, "scheduled"),
-                ("C005", "陈静", "技术面试官B", "三面", "2026-10-07", 10, 60, "scheduled"),
-                ("C007", "孙悦", "技术面试官B", "二面", "2026-10-09", 11, 60, "scheduled"),
-                ("C024", "范晓东", "技术面试官A", "二面", "2026-10-10", 16, 60, "scheduled"),
-                ("C011", "冯雪", "前端面试官", "一面", "2026-10-09", 14, 60, "done"),
-                ("C017", "胡斌", "技术面试官B", "一面", "2026-10-06", 10, 60, "done"),
-            ],
-        )
-        con.commit()
-    return DB_PATH
+def build_db() -> str:
+    """Create MySQL tables, migrate legacy SQLite rows, and seed only empty tables."""
+    initialize_database()
+    migrate_sqlite(DB_PATH)
+    edu_rank = {"大专": 1, "本科": 2, "硕士": 3, "博士": 4}
+    with mysql_connection() as con:
+        if not con.execute("SELECT COUNT(*) AS n FROM candidates").fetchone()["n"]:
+            cands = [(c.candidate_id, c.name, c.title, c.years, c.city, c.education,
+                      edu_rank.get(c.education, 2), c.school, c.major,
+                      json.dumps(c.skills, ensure_ascii=False), json.dumps(c.domains, ensure_ascii=False),
+                      json.dumps(c.projects, ensure_ascii=False), json.dumps(c.highlights, ensure_ascii=False),
+                      json.dumps(c.tags, ensure_ascii=False), c.job_intent, c.expected_salary,
+                      c.current_salary, c.availability_days, c.stability_years_per_role,
+                      c.job_changes_3y, json.dumps(c.interview, ensure_ascii=False),
+                      json.dumps(c.risks, ensure_ascii=False), c.resume_text or build_resume_text(c))
+                     for c in CANDIDATES]
+            con.executemany("INSERT IGNORE INTO candidates VALUES (" + ",".join("?" * 23) + ")", cands)
+        if not con.execute("SELECT COUNT(*) AS n FROM jobs").fetchone()["n"]:
+            jobs = [(j.job_id, j.title, j.city, j.level, j.min_years, j.max_years,
+                     j.salary_range[0], j.salary_range[1], json.dumps(j.hard_skills, ensure_ascii=False),
+                     json.dumps(j.nice_skills, ensure_ascii=False), json.dumps(j.domains, ensure_ascii=False),
+                     j.education_req, j.headcount, j.urgency, j.description) for j in JOBS]
+            con.executemany("INSERT IGNORE INTO jobs VALUES (" + ",".join("?" * 15) + ")", jobs)
+        if not con.execute("SELECT COUNT(*) AS n FROM interviews").fetchone()["n"]:
+            con.executemany(
+                "INSERT INTO interviews (candidate_id,candidate_name,interviewer,round,"
+                "interview_date,start_hour,duration,status) VALUES (?,?,?,?,?,?,?,?)",
+                [("C001", "张伟", "技术面试官A", "三面", "2026-10-08", 14, 60, "scheduled"),
+                 ("C002", "李娜", "技术面试官A", "三面", "2026-10-08", 15, 60, "scheduled"),
+                 ("C005", "陈静", "技术面试官B", "三面", "2026-10-07", 10, 60, "scheduled"),
+                 ("C007", "孙悦", "技术面试官B", "二面", "2026-10-09", 11, 60, "scheduled"),
+                 ("C024", "范晓东", "技术面试官A", "二面", "2026-10-10", 16, 60, "scheduled"),
+                 ("C011", "冯雪", "前端面试官", "一面", "2026-10-09", 14, 60, "done"),
+                 ("C017", "胡斌", "技术面试官B", "一面", "2026-10-06", 10, 60, "done")])
+        counts = {t: con.execute(f"SELECT COUNT(*) AS n FROM {t}").fetchone()["n"]
+                  for t in ("candidates", "jobs", "interviews")}
+    return f"MySQL: {counts['candidates']} candidates, {counts['jobs']} jobs, {counts['interviews']} interviews"
 
 
 def build_resume_text(c: Candidate) -> str:
@@ -603,10 +508,4 @@ def build_resume_text(c: Candidate) -> str:
 KNOWLEDGE_DOCS_EXPORT = KNOWLEDGE_DOCS
 
 if __name__ == "__main__":
-    p = build_db()
-    with sqlite3.connect(p) as con:
-        n1 = con.execute("SELECT COUNT(*) FROM candidates").fetchone()[0]
-        n2 = con.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
-        n3 = con.execute("SELECT COUNT(*) FROM interviews").fetchone()[0]
-    print(f"✅ 数据库已初始化: {p}")
-    print(f"   候选人 {n1} 位 | 岗位 {n2} 个 | 面试记录 {n3} 条 | 知识文档 {len(KNOWLEDGE_DOCS)} 篇")
+    print(f"✅ 数据库已初始化: {build_db()} | 知识文档 {len(KNOWLEDGE_DOCS)} 篇")

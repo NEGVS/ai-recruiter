@@ -239,9 +239,8 @@ def run_eval(agent=None, verbose: bool = True) -> dict[str, Any]:
     # 自举：确保数据与向量索引就绪，使评测可独立运行
     from recruiter_agent.vectorstore import get_store
 
-    if not (ROOT / "data" / "recruit.db").exists():
-        from scripts.init_data import build_db
-        build_db()
+    from scripts.init_data import build_db
+    build_db()
     if get_store().count("candidates") == 0:
         from scripts.index_data import index
         index("memory")

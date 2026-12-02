@@ -56,6 +56,9 @@ class MilvusStore(VectorStore):
         from pymilvus import MilvusClient
 
         self._s = s
+        client = MilvusClient(uri=s.milvus_uri, token=s.milvus_token or "", db_name="default")
+        if s.milvus_db not in client.list_databases():
+            client.create_database(s.milvus_db)
         self._client = MilvusClient(uri=s.milvus_uri, token=s.milvus_token or "", db_name=s.milvus_db)
         self._dim: int | None = None
 

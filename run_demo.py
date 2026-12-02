@@ -7,8 +7,8 @@
     python run_demo.py --trace                 # 展示完整执行链路 Trace
     python run_demo.py --json                  # 输出结构化 JSON
 
-注意：首次使用请先执行
-    python scripts/init_data.py      # 初始化 SQLite 数据
+注意：首次使用请复制并填写 .env，然后执行
+    python scripts/init_data.py      # 创建 MySQL 表并迁移旧 SQLite 数据
     python scripts/index_data.py     # 向量入库
 """
 from __future__ import annotations
@@ -23,7 +23,6 @@ sys.path.insert(0, str(ROOT))
 
 from recruiter_agent import RecruitAgent  # noqa: E402
 from recruiter_agent.rag import get_retriever  # noqa: E402
-from recruiter_agent.tools.business_tools import DB_PATH  # noqa: E402
 from recruiter_agent.vectorstore import get_store  # noqa: E402
 
 BANNER = """
@@ -54,10 +53,8 @@ QUERIES = [
 
 
 def preflight() -> None:
-    if not DB_PATH.exists():
-        print("⚠️  未找到数据库，正在自动初始化…")
-        from scripts.init_data import build_db
-        build_db()
+    from scripts.init_data import build_db
+    build_db()
     store = get_store()
     if store.count("candidates") == 0:
         print("⚠️  向量库为空，正在自动入库（内存后端；生产请先启动 ES/Milvus）…")

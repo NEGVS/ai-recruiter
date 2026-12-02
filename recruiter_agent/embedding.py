@@ -126,8 +126,8 @@ class OpenAIEmbedder:
         if s.llm_base_url:
             kwargs["base_url"] = s.llm_base_url
         self._c = OpenAI(**kwargs)
-        self._model = "text-embedding-3-small"
-        self.dim = 1536
+        self._model = s.embedding_model
+        self.dim = s.embedding_dim
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []

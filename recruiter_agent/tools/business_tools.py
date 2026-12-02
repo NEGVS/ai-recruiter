@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from ..database import mysql_connection
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -77,11 +77,10 @@ class QueryCandidatesTool(BaseTool):
         sql = f"SELECT * FROM candidates{where} ORDER BY years DESC LIMIT ?"
         params.append(limit)
 
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             rows = [dict(r) for r in con.execute(sql, params).fetchall()]
-            total = con.execute(f"SELECT COUNT(*) FROM candidates{where}",
-                                params[:-1]).fetchone()[0]
+            total = con.execute(f"SELECT COUNT(*) AS n FROM candidates{where}",
+                                params[:-1]).fetchone()["n"]
 
         for r in rows:
             r["skills"] = json.loads(r.pop("skills_json", "[]"))
@@ -106,8 +105,8 @@ class GetCandidateTool(BaseTool):
 
     def run(self, **kw: Any) -> ToolResult:
         key = str(kw["key"]).strip()
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        avail = []
+        with mysql_connection() as con:
             row = con.execute(
                 "SELECT * FROM candidates WHERE candidate_id = ? OR name = ? LIMIT 1", (key, key)
             ).fetchone()
@@ -141,8 +140,7 @@ class ScheduleInterviewTool(BaseTool):
 
     def run(self, **kw: Any) -> ToolResult:
         cand_key = str(kw["candidate"])
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             cand = con.execute(
                 "SELECT candidate_id,name,job_intent,availability_days FROM candidates "
                 "WHERE candidate_id=? OR name=? LIMIT 1", (cand_key, cand_key)).fetchone()
@@ -156,8 +154,7 @@ class ScheduleInterviewTool(BaseTool):
             datetime.now() + timedelta(days=2)
 
         # 冲突检测
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             busy = con.execute(
                 "SELECT interview_date, start_hour FROM interviews WHERE interviewer=?",
                 (interviewer,)).fetchall()
@@ -193,7 +190,7 @@ class ScheduleInterviewTool(BaseTool):
         # 确认时段：优先用用户指定的序号（0-indexed）；否则默认第 0 个
         slot_idx = int(kw.get("_slot_index", 0))
         slot = slots[min(slot_idx, len(slots) - 1)]
-        with sqlite3.connect(DB_PATH) as con:
+        with mysql_connection() as con:
             con.execute(
                 "INSERT INTO interviews (candidate_id, candidate_name, interviewer, round, "
                 "interview_date, start_hour, duration, status) VALUES (?,?,?,?,?,?,?,?)",
@@ -235,8 +232,7 @@ class ListInterviewsTool(BaseTool):
             params.append(kw["date_to"])
             obs.append(f"到 {kw['date_to']}")
         where = (" WHERE " + " AND ".join(conds)) if conds else ""
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             rows = [dict(r) for r in con.execute(
                 f"SELECT * FROM interviews{where} ORDER BY interview_date, start_hour", params)]
         return ToolResult(name=self.name, ok=True, payload={"interviews": rows, "count": len(rows)},
@@ -347,8 +343,7 @@ class MarketInsightTool(BaseTool):
             conds.append("city=?")
             params.append(city)
         where = (" WHERE " + " AND ".join(conds)) if conds else ""
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             all_rows = [dict(r) for r in con.execute("SELECT * FROM candidates", [])]
         rows = [r for r in all_rows if (not where or r["city"] == city)]
         for r in rows:
@@ -410,8 +405,7 @@ class GetJobTool(BaseTool):
 
     def run(self, **kw: Any) -> ToolResult:
         key = str(kw["key"]).strip()
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             row = con.execute(
                 "SELECT * FROM jobs WHERE job_id=? LIMIT 1", (key,)).fetchone()
             if not row:
@@ -432,8 +426,9 @@ class GetJobTool(BaseTool):
                 best = max(cands, key=lambda r: r["_hits"])
                 if best["_hits"] > 0:
                     row = con.execute("SELECT * FROM jobs WHERE job_id=?", (best["job_id"],)).fetchone()
+            if not row:
+                avail = [r["title"] for r in con.execute("SELECT title FROM jobs")]
         if not row:
-            avail = [r["title"] for r in con.execute("SELECT title FROM jobs")]
             return ToolResult(name=self.name, ok=False,
                               error=f"未找到岗位: {key}。当前在招岗位：{', '.join(avail)}",
                               observations=[f"查询键: {key}"])
@@ -477,8 +472,7 @@ class ListJobsTool(BaseTool):
             params.append(float(kw["max_salary"]))
             obs.append(f"岗位下限 ≤ {float(kw['max_salary'])/1000:.0f}K")
         where = (" WHERE " + " AND ".join(conds)) if conds else ""
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             rows = [dict(r) for r in con.execute(f"SELECT * FROM jobs{where}", params)]
         for r in rows:
             r["hard_skills"] = json.loads(r.pop("hard_skills_json", "[]"))
@@ -501,8 +495,7 @@ class ShortlistTool(BaseTool):
     def run(self, **kw: Any) -> ToolResult:
         action = str(kw.get("action", "list")).lower()
         job_id = kw.get("job_id")
-        with sqlite3.connect(DB_PATH) as con:
-            con.row_factory = sqlite3.Row
+        with mysql_connection() as con:
             if action == "list":
                 rows = [dict(r) for r in con.execute(
                     "SELECT s.*, c.name, c.title, c.years FROM shortlist s "

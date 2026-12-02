@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from recruiter_agent import RecruitAgent
+from recruiter_agent.database import mysql_connection
 from recruiter_agent.tools import all_tools
 from recruiter_agent.vectorstore import get_store
 
@@ -25,15 +26,16 @@ app = FastAPI(
 _agent: RecruitAgent | None = None
 
 
+@app.on_event("startup")
+def initialize_business_data() -> None:
+    from scripts.init_data import build_db
+
+    build_db()
+
+
 def agent() -> RecruitAgent:
     global _agent
     if _agent is None:
-        from pathlib import Path
-
-        root = Path(__file__).resolve().parent
-        if not (root / "data" / "recruit.db").exists():
-            from scripts.init_data import build_db
-            build_db()
         if get_store().count("candidates") == 0:
             from scripts.index_data import index
             index("memory")
@@ -117,10 +119,6 @@ def graph_mermaid() -> dict[str, str]:
 
 @app.get("/candidates", summary="候选人列表")
 def list_candidates(limit: int = 20, city: str | None = None) -> dict[str, Any]:
-    import sqlite3
-
-    from recruiter_agent.tools.business_tools import DB_PATH
-
     sql = "SELECT candidate_id,name,title,years,city,education,skills_json,expected_salary,job_intent FROM candidates"
     params: list[Any] = []
     if city:
@@ -128,9 +126,8 @@ def list_candidates(limit: int = 20, city: str | None = None) -> dict[str, Any]:
         params.append(city)
     sql += " ORDER BY years DESC LIMIT ?"
     params.append(limit)
-    with sqlite3.connect(DB_PATH) as con:
-        con.row_factory = sqlite3.Row
-        rows = [dict(r) for r in con.execute(sql, params)]
+    with mysql_connection() as con:
+        rows = con.execute(sql, params).fetchall()
     import json as _json
 
     for r in rows:
@@ -141,13 +138,9 @@ def list_candidates(limit: int = 20, city: str | None = None) -> dict[str, Any]:
 @app.get("/jobs", summary="在招岗位")
 def list_jobs() -> dict[str, Any]:
     import json as _json
-    import sqlite3
 
-    from recruiter_agent.tools.business_tools import DB_PATH
-
-    with sqlite3.connect(DB_PATH) as con:
-        con.row_factory = sqlite3.Row
-        rows = [dict(r) for r in con.execute("SELECT * FROM jobs")]
+    with mysql_connection() as con:
+        rows = con.execute("SELECT * FROM jobs").fetchall()
     for r in rows:
         r["hard_skills"] = _json.loads(r.pop("hard_skills_json", "[]"))
         r.pop("nice_skills_json", None)

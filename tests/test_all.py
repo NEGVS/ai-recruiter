@@ -205,8 +205,7 @@ def test_graph_end_to_end():
     from scripts.init_data import build_db
     from scripts.index_data import index
 
-    if not (ROOT / "data" / "recruit.db").exists():
-        build_db()
+    build_db()
     try:
         from recruiter_agent.vectorstore import get_store
         if get_store().count("candidates") == 0:
@@ -237,8 +236,7 @@ def test_evaluate_pins_named_candidate():
     from scripts.init_data import build_db
     from scripts.index_data import index
 
-    if not (ROOT / "data" / "recruit.db").exists():
-        build_db()
+    build_db()
     if get_store().count("candidates") == 0:
         index("memory")
 
@@ -264,8 +262,7 @@ def test_offer_uses_candidate_archive():
     from scripts.init_data import build_db
     from scripts.index_data import index
 
-    if not (ROOT / "data" / "recruit.db").exists():
-        build_db()
+    build_db()
     if get_store().count("candidates") == 0:
         index("memory")
 

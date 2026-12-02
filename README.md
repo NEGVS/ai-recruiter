@@ -1,9 +1,9 @@
 # AI 招聘 Agent · LangGraph 编排
 
-> 用 LangGraph 把 **用户需求 → 意图识别 → Tool → RAG → ES/Milvus → Rerank → 评分 → Reflection → 最终回答**
-> 这条完整链路编排起来，并且**开箱即跑**：不需要 GPU、不需要向量数据库、不需要 LLM API Key。
+> 用 LangGraph 编排招聘 Agent；业务数据使用 MySQL，向量检索可选 ES/Milvus 或内存模式。
 
 ```bash
+cp .env.example .env              # 填写 MySQL 密码
 python scripts/init_data.py     # 初始化数据（25 候选人 / 8 岗位 / 6 制度文档）
 python scripts/index_data.py    # 向量入库
 python run_demo.py              # 交互式体验
@@ -109,7 +109,7 @@ ai-recruiter/
 │   ├── index_data.py              # 向量化入库（ES/Milvus/内存）
 │   └── run_eval.py                # 跑评测
 ├── data/
-│   ├── recruit.db                 # SQLite（结构化查询源）
+│   ├── recruit.db                 # SQLite 仅用于迁移旧数据
 │   └── knowledge/*.md             # 制度知识库
 └── tests/test_all.py              # 11 项测试
 ```
@@ -192,10 +192,11 @@ rerank_score = RRF融合分 × 2
 
 ## 四、运行
 
-### 4.1 零依赖模式（默认）
+### 4.1 本地模式
 
 ```bash
-python scripts/init_data.py       # 建 SQLite 库 + 演示数据
+cp .env.example .env              # 填写 MySQL 密码；可选配置 DASHSCOPE_API_KEY
+python scripts/init_data.py       # 创建 MySQL 表并迁移旧 SQLite 数据
 python scripts/index_data.py      # 入内存向量库（自动探测 ES/Milvus，不可用则回退）
 python run_demo.py                # 交互
 python run_demo.py -q "找 5 个北京 3 年以上 LLM 和 RAG 方向的候选人" --trace
@@ -238,6 +239,8 @@ cp .env.example .env
 ```bash
 python -m uvicorn api:app --port 8000
 ```
+
+业务表使用 MySQL 5.7+ 的 `recruiter_` 前缀（如 `recruiter_candidates`），以免与同库其他应用表重名。首次初始化会创建缺失表，并将 `data/recruit.db` 的旧记录安全迁入；不会删除旧库或覆盖已有 MySQL 主键记录。后续业务读写均使用 MySQL。
 
 | 接口 | 说明 |
 |---|---|

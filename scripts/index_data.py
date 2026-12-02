@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -18,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from recruiter_agent.embedding import get_embedder  # noqa: E402
+from recruiter_agent.database import mysql_connection  # noqa: E402
 from recruiter_agent.state import Chunk  # noqa: E402
-from recruiter_agent.tools.business_tools import DB_PATH  # noqa: E402
 from recruiter_agent.vectorstore import (  # noqa: E402
     COLLECTION_CANDIDATES, COLLECTION_KNOWLEDGE, get_store,
 )
@@ -65,9 +64,11 @@ def chunk_markdown(text: str, max_len: int = 420) -> list[str]:
 
 # ---------------------------------------------------------------- 构建
 def build_candidate_chunks() -> tuple[list[Chunk], dict[str, dict]]:
-    with sqlite3.connect(DB_PATH) as con:
-        con.row_factory = sqlite3.Row
-        rows = [dict(r) for r in con.execute("SELECT * FROM candidates")]
+    from scripts.init_data import build_db
+
+    build_db()
+    with mysql_connection() as con:
+        rows = con.execute("SELECT * FROM candidates").fetchall()
 
     chunks: list[Chunk] = []
     profiles: dict[str, dict] = {}

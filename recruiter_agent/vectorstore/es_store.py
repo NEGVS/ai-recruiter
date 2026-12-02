@@ -36,6 +36,8 @@ class ElasticsearchStore(VectorStore):
         client_kwargs: dict[str, Any] = {"request_timeout": 30}
         if s.es_api_key:
             client_kwargs["api_key"] = s.es_api_key
+        elif s.es_username and s.es_password:
+            client_kwargs["basic_auth"] = (s.es_username, s.es_password)
         if s.es_url.startswith("https"):
             client_kwargs["verify_certs"] = s.es_verify_certs
         self._es = Elasticsearch(s.es_url, **client_kwargs)
